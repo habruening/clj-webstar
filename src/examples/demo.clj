@@ -1,8 +1,8 @@
 (ns demo
   (:require [org.httpkit.server :as hk-server]
             [ring.middleware.params :refer [wrap-params]]
-            [compojure.core :refer :all] 
-            [hiccup2.core :as h] 
+            [compojure.core :refer :all]
+            [hiccup2.core :as h]
             [webstar.clj-generator-js :as cljgen]
             [webstar.core :as w*]
             [webstar.js :as js]))
@@ -22,46 +22,56 @@
 
 (defn upper [i]
   (swap! data update i clojure.string/upper-case)
-  (w*/patch-for-everybody (name-line i)))
+  (w*/patch-for-everybody "main" (name-line i)))
 
 (defn lower [i]
   (swap! data update i clojure.string/lower-case)
-  (w*/patch-for-everybody (name-line i)))
+  (w*/patch-for-everybody "main" (name-line i)))
 
 (defn remover [i v]
   (into (subvec v 0 i) (subvec v (inc i) (count v))))
 
 (defn remove [i]
-  (swap! data (partial remover i))1
-  (w*/patch-for-everybody (people)))
+  (swap! data (partial remover i)) 1
+  (w*/patch-for-everybody "main" (people)))
 
 (defn add [name]
   (swap! data #(conj % name))
-  (w*/patch-for-everybody (people)))
+  (w*/patch-for-everybody "main" (people)))
 
 (defn invite [session name]
-  (w*/swap!-session-data session #(conj % name))
-  (w*/patch session [:span#audience (clojure.string/join ", " (w*/session-data session))]))
+  (w*/swap-in!-session-data session [:selection] conj name) 
+  (w*/patch "main" session [:span#audience (clojure.string/join ", " ((w*/session-data session) :selection))]))
 
 (defn main-html []
   (let [session (str (random-uuid))]
+   (w*/create-sesssion session) 
+   (w*/swap!-session-data assoc :selection #{}) 
     [:html
      [:head
-      (w*/load session)] 
+      (w*/load session "main")]
      [:body
-      [:div {:data-init (str "@get('/connect?session=' + session)")}]
+      [:div {:data-init (str "@get('/connect?session=' + session + '&page=' + page)")}]
       (people)
       [:input {:data-bind :name}]
       [:button {:data-on:click (w*/on-server '(demo/add (on-client $name)))} "add"]
-      [:div "Audience: " [:span#audience ""]]]]))
+      [:div "Audience: " [:span#audience ""]]
+      [:div [:a {:href (str "/show_session?session=" session)} "show session"]]]]))
+
+(defn show-session [session]
+  [:html
+   [:head]
+   [:body
+    [:p "Session " (if session session " <undefind> ") " contains:"]
+    [:p "" (str (w*/session-data session))]]])
 
 (defroutes app
   (GET "/" [] (str (h/raw "<!DOCTYPE html>") (h/html (main-html))))
-  (GET "/connect" [session :as request] (w*/sse-handler request session (people)))
+  (GET "/connect" [session page :as request] (w*/sse-handler request session page (people)))
+  (GET "/show_session" [session :as request] (str (h/html (show-session session))))
   (GET "/eval" [session form] (do (eval (read-string form)) "")))
 
 (comment (def my-server (hk-server/run-server (wrap-params app) {:port 8080}))
-         (my-server)
-         )
+         (my-server))
 
 

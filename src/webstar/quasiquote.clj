@@ -1,9 +1,10 @@
 (ns webstar.quasiquote)
 
-(defmacro qq
+(defmacro qq 
+  "Quasiquote. It behaves like syntax quote with unquote and unquote-splicing. But it does not automatically
+   bring symbols into namespaces. This is required when working with DSLs, because normally you don't want your
+   expressions in a DSL namespaced."
   [code]
-  #_(println "value: " code)
-  #_(println "type: " (type code))
   (cond
 
     (symbol? code)
@@ -32,10 +33,14 @@
          (= (first code) 'quote))
     (list 'quote  code)
 
-    ; todo: clojure.core/unquote-splicing
-
     (list? code)
-    (apply list 'list (map #(list `qq %) code))))
+    `(concat ~@(map (fn [part]
+                      (if (and (= (type part) clojure.lang.Cons)
+                               (= (first part) 'clojure.core/unquote-splicing))
+                        (second part)
+                        [`(qq ~part)]))
+                    code))))
+
 
 (comment
   (qq 4)
@@ -47,7 +52,7 @@
   (qq (a))
   (qq (a b))
   (qq ({a b}))
-  (qq {a b}) 
+  (qq {a b})
   (qq [a b c])
   (qq (a [b c d] e))
   (qq (a (b c d) e))
@@ -64,50 +69,67 @@
   (let [x 'b] (qq ({a (~x) c d} e)))
   (let [x 'b] (qq (~(map identity ['a (qq ((~x) c))]))))
   (let [b 3]
-    (qq ~b)) 
+    (qq ~b))
   (let [b 3]
     (qq (a b ~b c ~(+ 1 b))))
   (let [b '(x y)]
     (qq (a b ~b c)))
+  (let [b '(x y)]
+    (qq (a b ~@b c)))
+  (let [x 'b] (qq (f ~x)))
   (qq 'a)
-  
-  ; As we can see, qq accepts unquote. But as this is not obvious, we should use a wrapper that
-  ; requires from the user the quote symbol.
+  (let [x '(b c)] (qq (a d ~@x)))
+
+
+  ; As we can see, qq accepts unquote and unquote splicing. That is the purpose of it. For the user
+  ; this confusing. It looks like a normal function or macro but behaves like syntax quote.
+  ; Most developers believe, that unquote can only existing in syntax quote.
+  ; The recommended way is to use qq in other macros in a way that a quote symbol is expected.
+  ; But that is your decision how to use `qq`. It works well how it is.
+
+  ; Let's see a few examples how `qq` can be used.
 
   (defmacro does-not-work [code]
     (qq ~code))
+  ; This does not work, because unquote would not be recognised. The macro qq would not go into code.
+  ; (qq ~code) is just expanded to code. But that is not what we want. We want the expansion to go into
+  ; whatever code is. But once writing down (qq ~code) the expansion already happens. So it does not work
+  ; like this.
   (let [x 3]
-    ; This does not work, because unquote would not be recognised. The macro qq would resolve ~code to
-    ; the value of code, which is '(adsf ~x). That is all. 
     (does-not-work '(adsf ~x)))
   (macroexpand-1 '(does-not-work '(adsf ~x)))
 
-
   (defmacro this-works [code]
-    `(qq ~(second code)))
-  (this-works '(+ a 2))
-  (let [x 3]
-    (this-works '(adsf ~x)))
-  (macroexpand-1 '(this-works '(adsf ~x)))
+    `(qq ~code))
+  ; This is how it works. The qq expansion must happen in the moment, when qq is called. This can
+  ; be achieved by not directly expanding, but by injecting the qq macro call instead, so that qq
+  ; is expanded in place with the full code the full expression.
+  (let [a 'x]
+    (this-works (+ ~a 2)))
+  ; However, as said above, for the user this is not very intuitive. He is not aware, that we have
+  ; something like quoting. So we should force him to use the quote symbol.
 
-  ; Nested runtime expressions only works with explicit calls to qq. In practice we would
+  (defmacro the-right-way [code]
+    (assert (and (list code) (= (first code) 'quote)))
+    `(qq ~(second code)))
+  (the-right-way '(+ a 2))
+  (let [x 3]
+    (the-right-way '(adsf ~x)))
+
+  ; Nested runtime expressions only work with explicit calls to qq. In practice we would
   ; rename qq in our namespace. For example to something like query or js. 
   (let [a 3
         x (qq (u v ~a))]
-    (this-works '(adsf ~x)))
-
-  ; Nested compile time expressions do not work, but perhaps would be possible. We would have
-  ; to walk through the expression first and replace qhotes with qq. With runtime expressions
-  ; this would not be possible, because qq is a macro.
-  (let [x 3]
-    (this-works '(a ~(list :a '(:a ~x :b)))))
+    (the-right-way '(adsf ~x)))
 
   ; Often the qq call can be implemented and expressions can be composed at runtime in an
   ; intuitive way. We can use the same name.
-  (defmacro python-code [code]
+  (defmacro clojure-synta-for-python [code]
+    (assert (and (list code) (= (first code) 'quote)))
     `(qq ~(second code)))
   (let [x-initial-value 16
         a-initial 'rect.size]
-    (python-code '((x = ~x-initial-value)
-                   (y = ~{"a" (python-code '(inc ~a-initial)) "x" x-initial-value}))))
+    (clojure-synta-for-python
+     '((x = ~x-initial-value)
+       (y = ~{"a" (clojure-synta-for-python '(inc ~a-initial)) "x" x-initial-value}))))
   )

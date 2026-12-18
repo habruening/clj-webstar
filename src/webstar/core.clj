@@ -44,29 +44,36 @@
 
 ; Todo: Sessions must be deleted after a timeout.
 
-(defn load [session]
-  (list [:script (h/raw (js/js '(do (set! session ~session))))]
+(defn create-sesssion [session]
+  (swap! sessions assoc session {}))
+
+(defn load [session page] 
+  (list [:script (h/raw (js/js '(do (set! session ~session)
+                                    (set! page ~page))))]
         [:script {:type :module :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.2/bundles/datastar.js"}]))
 
-(defn sse-handler [request session updated-element] 
-  (hk-gen/->sse-response
-   request
-   {hk-gen/on-open (fn [sse-gen]
-                     (swap! sessions assoc-in [session :connection] sse-gen)
-                     (d*/patch-elements! sse-gen (str (h/html updated-element))))
-    hk-gen/on-close (fn [sse-gen status]
-                      (swap! sessions update-in [session] dissoc :connection))}))
+(defn sse-handler [request session page updated-element]
+  (let [connection-id (str (gensym))]
+    (hk-gen/->sse-response
+     request
+     {hk-gen/on-open (fn [sse-gen]
+                       (swap! sessions assoc-in [session :connections connection-id] [page sse-gen])
+                       (d*/patch-elements! page sse-gen (str (h/html updated-element))))
+      hk-gen/on-close (fn [sse-gen status]
+                        (swap! sessions update-in [session :connections] dissoc connection-id))})))
 
 (defmethod js/translate 'ds-get [_ arg]
   (str "@get" "(" (js/js* arg) ")"))
 
-(defn patch [session updated-element]
-  (if-let [connection ((@sessions session) :connection)]
-    (d*/patch-elements! connection (str (h/html updated-element)))))
+(defn patch [session page updated-element]
+  (if-let [connections (-> @sessions session :connections vals)]
+    (doseq [[connected-page connection] connections]
+      (if (= page connected-page)
+        (d*/patch-elements! connection (str (h/html updated-element)))))))
 
-(defn patch-for-everybody [updated-element] 
-  (doseq [session (keys @sessions)] 
-    (patch session updated-element)))
+(defn patch-for-everybody [page updated-element] 
+  (doseq [session (keys @sessions)]
+    (patch page session updated-element)))
 
 (defmacro on-server [form]
   `(js/js* (list ~''ds-get (list ~''encodeURI (list ~''str "/eval?session=" ('<- "session") "&form=" ~(list 'cljgen/gen-clj form))))))

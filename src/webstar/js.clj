@@ -229,20 +229,24 @@
   (js* '(if (= a 2) b c))
   )
 
-(defmacro js [code]
+(defmacro js 
+  "A Clojure syntax for JavaScript."
+  [code]
   (if (and (= (type code) clojure.lang.Cons)
            (= (first code) 'quote))
     `(js* (qq ~(second code)))
-    `(js* ~(list 'quote code))))
+    `(js* (qq ~code) #_~(list 'quote code))))
 
 (comment
 
   ; Normally we quote the code.
   (js '(console.log "Hello World!"))
-  (js (console.log "Hello World!"))
-
-  ; We can use unquote
+  ; We can use unquote 
   (js '(console.log ~(clojure.string/upper-case "Hello World!")))
+  ; But when used within macros, things are not quoted.
+  (js (console.log "Hello World!"))
+  (js (console.log ~(clojure.string/upper-case "Hello World!")))
+
 
   ; We can even requote 
   (defn log-user-id [upper]

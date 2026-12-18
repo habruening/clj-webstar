@@ -26,6 +26,12 @@
 (defn say [msg]
   (d*/patch-elements! con (str (h/html [:div#aa msg]))))
 
+(let [message "This message is generated on the server, capitalised on the client and printed on the serverr."]
+  [:button {:data-on:click (on-server '(println (on-client (.toUpperCase ~message))))}])
+
+(let [message "Hello from the server"]
+  )
+
 (defn main-html []
   [:html
    [:script {:type :module :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.2/bundles/datastar.js"}]
