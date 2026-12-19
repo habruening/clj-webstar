@@ -48,14 +48,18 @@
 (defn create-sesssion [session]
   (swap! sessions assoc session {}))
 
-(defn load [session page connection-url]
-  (list [:script (h/raw (js/js '(do (set! session ~session)
-                                    (set! page ~page))))]
-        [:script {:type :module :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.2/bundles/datastar.js"}]
-        [:span {:data-computed:session (str "$d+'" (gensym "") "'")}]
-        [:span#example {:data-init (js/js '(ds-get ~connection-url))} "not-connected"]))
+(defn load
+  ([page connection-url]
+   (load (str (gensym "")) page connection-url))
+  ([session page connection-url]
+   (list
+    [:script (h/raw (js/js '(do (set! session ~session)
+                                (set! page ~page))))]
+    [:script {:type :module :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.2/bundles/datastar.js"}]
+    [:meta {:data-signals:session (js/js (str ~session))
+            :data-init (js/js '(ds-get ~connection-url ~{"session" session}))}])))
 
-(defn connect [request session page updated-element]
+(defn connect [request session page updated-element] 
   (let [connection-id (str (gensym))]
     (hk-gen/->sse-response
      request
@@ -67,7 +71,7 @@
 
 (defmethod js/translate 'ds-get [_ url & args]
   (let [args (first args)]
-    (str "@get(" (js/js '(str ~url (new URLSearchParams ~args))) ")")))
+    (str "@get(" (js/js '(str ~url "?" (new URLSearchParams ~args))) ")")))
 
 (defn update-html [session page updated-element]
   (if-let [connections (-> @sessions (get session) :connections vals)]
@@ -75,9 +79,9 @@
       (if (= page connected-page)
         (d*/patch-elements! connection (str (h/html updated-element)))))))
 
-(defn patch-for-everybody [page updated-element]
+(defn update-html-for-everybody [page updated-element]
   (doseq [session (keys @sessions)]
-    (update-html page session updated-element)))
+    (update-html session page updated-element)))
 
 (defn html [contents]
   (str (h/html contents)))
