@@ -2,7 +2,9 @@
   (:require [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
             [starfederation.datastar.clojure.api :as d*]
             [hiccup2.core :as h]
-            [webstar.js :as js]))
+            [webstar.js :as js]
+            [org.httpkit.server :as hk-server]
+            [ring.middleware.params :refer [wrap-params]]))
 
 (def sessions (atom {}))
 
@@ -39,41 +41,44 @@
   @sessions
   (swap-in!-session-data 12 ["b" :c] clojure.string/upper-case)
   @sessions
-  (swap-in!-session-data 12 ["b"] assoc :e "eh")
-  )
+  (swap-in!-session-data 12 ["b"] assoc :e "eh"))
 
 ; Todo: Sessions must be deleted after a timeout.
 
 (defn create-sesssion [session]
   (swap! sessions assoc session {}))
 
-(defn load [session page] 
+(defn load [session page]
   (list [:script (h/raw (js/js '(do (set! session ~session)
                                     (set! page ~page))))]
         [:script {:type :module :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.2/bundles/datastar.js"}]))
 
-(defn sse-handler [request session page updated-element]
+(defn connect [request session page updated-element]
   (let [connection-id (str (gensym))]
     (hk-gen/->sse-response
      request
      {hk-gen/on-open (fn [sse-gen]
                        (swap! sessions assoc-in [session :connections connection-id] [page sse-gen])
-                       (d*/patch-elements! page sse-gen (str (h/html updated-element))))
+                       (d*/patch-elements! sse-gen (str (h/html updated-element))))
       hk-gen/on-close (fn [sse-gen status]
                         (swap! sessions update-in [session :connections] dissoc connection-id))})))
 
-(defmethod js/translate 'ds-get [_ arg]
-  (str "@get" "(" (js/js* arg) ")"))
+(defmethod js/translate 'ds-get [_ url & args]
+  (let [args (first args)]
+    (str "@get(" (js/js '(str ~url (new URLSearchParams ~args))) ")")))
 
-(defn patch [session page updated-element]
-  (if-let [connections (-> @sessions session :connections vals)]
+(defn update-html [session page updated-element]
+  (if-let [connections (-> @sessions (get session) :connections vals)]
     (doseq [[connected-page connection] connections]
       (if (= page connected-page)
         (d*/patch-elements! connection (str (h/html updated-element)))))))
 
-(defn patch-for-everybody [page updated-element] 
+(defn patch-for-everybody [page updated-element]
   (doseq [session (keys @sessions)]
-    (patch page session updated-element)))
+    (update-html page session updated-element)))
 
-(defmacro on-server [form]
-  `(js/js* (list ~''ds-get (list ~''encodeURI (list ~''str "/eval?session=" ('<- "session") "&form=" ~(list 'cljgen/gen-clj form))))))
+(defn html [contents]
+  (str (h/html contents)))
+
+(defn run-server [app port]
+  (hk-server/run-server (wrap-params app) {:port port}))
