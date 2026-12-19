@@ -48,10 +48,12 @@
 (defn create-sesssion [session]
   (swap! sessions assoc session {}))
 
-(defn load [session page]
+(defn load [session page connection-url]
   (list [:script (h/raw (js/js '(do (set! session ~session)
                                     (set! page ~page))))]
-        [:script {:type :module :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.2/bundles/datastar.js"}]))
+        [:script {:type :module :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.2/bundles/datastar.js"}]
+        [:span {:data-computed:session (str "$d+'" (gensym "") "'")}]
+        [:span#example {:data-init (js/js '(ds-get ~connection-url))} "not-connected"]))
 
 (defn connect [request session page updated-element]
   (let [connection-id (str (gensym))]
