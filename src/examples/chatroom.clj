@@ -1,6 +1,6 @@
 (ns examples.chatroom
   (:require [compojure.core :refer :all]
-            [webstar.js :as js]
+            [webstar.js :refer [js]]
             [webstar.core :as ws]
             [clojure.data.json :as json]))
 
@@ -24,20 +24,14 @@
     (chat-protocol)
     [:hr]
     [:div "Name: " [:input {:type :text :data-bind "name"}]]
-    [:div [:textarea {:style {:width 500} :rows 3 :data-bind "message"}]]
-    [:button {:data-on:click (js/js '(ds-get "/send"))} "send"]]])
-
-(defn connect-route [page html-updater]
-  (GET "/connect" [session :as request] (ws/connect request session page html-updater)))
-
-(defroutes default 
-  (GET "/" [] (ws/html (main-html)))
-  (GET "/connect" [session :as request] (ws/connect request session "main-page" (chat-protocol)))
-  #_(connect-route "main-page" chat-protocol))
+    [:div [:textarea {:style {:width 500} :rows 3 :data-bind (js message)}]]
+    [:button {:data-on:click (js '(do (ds-get "/send")
+                                      (set! $message "")))} "send"]]])
 
 (defroutes app 
+  (GET "/" [] (ws/html (main-html)))
   (GET "/send" [datastar] (send datastar)))
 
 (comment
-  (def my-server (ws/run-server (routes default app) 8080))
+  (def my-server (ws/run-server app 8080 {"main-page" chat-protocol}))
   (my-server))

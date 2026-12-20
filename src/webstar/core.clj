@@ -3,6 +3,7 @@
             [starfederation.datastar.clojure.api :as d*]
             [hiccup2.core :as h]
             [webstar.js :as js]
+            [compojure.core :refer :all]
             [org.httpkit.server :as hk-server]
             [ring.middleware.params :refer [wrap-params]]))
 
@@ -57,7 +58,7 @@
                                 (set! page ~page))))]
     [:script {:type :module :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.2/bundles/datastar.js"}]
     [:meta {:data-signals:session (js/js (str ~session))
-            :data-init (js/js '(ds-get ~connection-url ~{"session" session}))}])))
+            :data-init (js/js '(ds-get ~connection-url ~{"session" session "page" page}))}])))
 
 (defn connect [request session page updated-element] 
   (let [connection-id (str (gensym))]
@@ -65,7 +66,7 @@
      request
      {hk-gen/on-open (fn [sse-gen]
                        (swap! sessions assoc-in [session :connections connection-id] [page sse-gen])
-                       (d*/patch-elements! sse-gen (str (h/html updated-element))))
+                       (d*/patch-elements! sse-gen (str (h/html ((updated-element page))))))
       hk-gen/on-close (fn [sse-gen status]
                         (swap! sessions update-in [session :connections] dissoc connection-id))})))
 
@@ -86,5 +87,8 @@
 (defn html [contents]
   (str (h/html contents)))
 
-(defn run-server [app port]
-  (hk-server/run-server (wrap-params app) {:port port}))
+(defn default-route [pages-connection-handler]
+  (GET "/connect" [session page :as request] (connect request session page pages-connection-handler)))
+
+(defn run-server [app port pages-connection-handler] 
+  (hk-server/run-server (wrap-params (routes (default-route pages-connection-handler) app)) {:port port}))
