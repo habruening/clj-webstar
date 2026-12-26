@@ -84,6 +84,16 @@
   (doseq [session (keys @sessions)]
     (update-html session page updated-element)))
 
+(defn execute-script [session page script-text]
+  (if-let [connections (-> @sessions (get session) :connections vals)]
+    (doseq [[connected-page connection] connections]
+      (if (= page connected-page)
+        (d*/execute-script! connection (str (h/html script-text)))))))
+
+(defn execute-script-for-everybody [page script-text]
+  (doseq [session (keys @sessions)]
+    (execute-script session page script-text)))
+
 (defn html [contents]
   (str (h/html contents)))
 
